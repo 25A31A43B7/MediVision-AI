@@ -1,0 +1,6 @@
+{
+  "name": "MediVision AI",
+  "description": "Smarter Medicine. Better Understanding. Source-verified Indian and international medicine information, multilingual (Telugu, Hindi, English), price transparency, 3D human anatomy, AI packaging scanner, and citation-backed medical assistant.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
