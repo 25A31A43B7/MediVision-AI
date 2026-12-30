@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
+import { searchCdci } from './server/cdci.js';
 import { db, getConfig, initDatabase, recordAuditLog, setConfig } from './server/db.js';
 import { extractMedicineFromImage, runMedicalAssistant, translateBatchToTelugu, type RagContextDoc } from './server/gemini.js';
 import { getIntegrationStatuses, partitionOpenFdaByQuery, searchDailyMed, searchOpenFdaLabels, searchRxNorm } from './server/integrations.js';
@@ -290,6 +291,22 @@ function parseMedicineRow(row: any) {
   };
 }
 
+// The Indian identity catalog is separate from clinical records and user data.
+app.get('/api/indian-catalog', rateLimit(60, 60_000), (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2 || q.length > 120) {
+    res.status(400).json({ error: 'Enter 2–120 characters.' });
+    return;
+  }
+  // Do not expose the India-restricted dataset on a globally accessible deployment
+  // until the operator has implemented appropriate access and licensing controls.
+  if (process.env.CDCI_INDIA_ACCESS_CONFIRMED !== 'true') {
+    res.json({ status: 'unavailable', source_url: 'https://www.nrces.in/services/national-releases', release: null, items: [], has_more: false });
+    return;
+  }
+  res.json(searchCdci(q));
+});
+
 app.get('/api/medicines/autocomplete', (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) {
@@ -350,7 +367,7 @@ app.get('/api/medicines', (req, res) => {
     orderSql = "CASE overall_verification_status WHEN 'Verified' THEN 0 WHEN 'Partially Verified' THEN 1 WHEN 'Pending Verification' THEN 2 ELSE 3 END, name ASC";
   }
 
-  const sql = `SELECT * FROM medicines WHERE ${clauses.join(' AND ')} ORDER BY ${orderSql} LIMIT 250`;
+  const sql = `SELECT * FROM medicines WHERE ${clauses.join(' AND ')} ORDER BY ${orderSql}${q ? '' : ' LIMIT 250'}`;
   const allRows = db.prepare(sql).all(...params).map(parseMedicineRow);
 
   if (!q) {

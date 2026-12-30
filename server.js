@@ -2,15 +2,58 @@
 import "dotenv/config";
 import express from "express";
 import crypto2 from "node:crypto";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 import { createServer as createViteServer } from "vite";
 import { z } from "zod";
 
-// server/db.ts
+// server/cdci.ts
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+var CDCI_SOURCE = "https://www.nrces.in/services/national-releases";
+function searchCdci(rawQuery, databasePath = process.env.CDCI_DB_PATH || path.resolve("data/cdci.sqlite")) {
+  const q = rawQuery.trim().toLowerCase().replace(/\s+/g, " ");
+  const empty = { status: "unavailable", source_url: CDCI_SOURCE, release: null, items: [], has_more: false };
+  if (!fs.existsSync(databasePath)) return empty;
+  let db2;
+  try {
+    db2 = new DatabaseSync(databasePath, { readOnly: true });
+    const release = db2.prepare("SELECT value FROM metadata WHERE key = 'release'").get()?.value;
+    if (!release) return empty;
+    if (q.length < 2 || q.length > 120) return { ...empty, status: "ready", release };
+    const columns = "id, kind, brand, product, generic, substances, supplier, country, dose_form, route, updated_on";
+    const exact = db2.prepare(`
+      SELECT ${columns} FROM catalog
+      WHERE brand_norm = ? COLLATE NOCASE OR product_norm = ? COLLATE NOCASE OR generic_norm = ? COLLATE NOCASE
+      ORDER BY CASE WHEN kind = 'generic' THEN 0 ELSE 1 END, brand_norm, id LIMIT 21
+    `).all(q, q, q);
+    const out = exact.slice(0, 20).map((r) => ({ ...r, match_type: "name_match" }));
+    let more = exact.length > 20;
+    if (out.length < 20) {
+      const like = q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+      const partial = db2.prepare(`
+        SELECT ${columns} FROM catalog
+        WHERE (brand_norm LIKE ? ESCAPE '\\' OR product_norm LIKE ? ESCAPE '\\' OR generic_norm LIKE ? ESCAPE '\\')
+          AND NOT (brand_norm = ? COLLATE NOCASE OR product_norm = ? COLLATE NOCASE OR generic_norm = ? COLLATE NOCASE)
+        ORDER BY CASE WHEN kind = 'generic' THEN 0 ELSE 1 END, brand_norm, generic_norm, id LIMIT ?
+      `).all(like, like, like, q, q, q, 21 - out.length);
+      more = more || partial.length + out.length > 20;
+      out.push(...partial.slice(0, 20 - out.length).map((r) => ({ ...r, match_type: "possible_match" })));
+    }
+    return { status: "ready", source_url: CDCI_SOURCE, release, items: out, has_more: more };
+  } catch (err) {
+    console.error("CDCI index unavailable:", err instanceof Error ? err.message : String(err));
+    return empty;
+  } finally {
+    db2?.close();
+  }
+}
+
+// server/db.ts
+import fs2 from "node:fs";
+import path2 from "node:path";
+import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
 // server/seedData.ts
 var SEED_SOURCES = [
@@ -838,12 +881,12 @@ var SEED_REFERENCE_MEDICINES = [
 ];
 
 // server/db.ts
-var DATA_DIR = path.resolve(process.cwd(), "data");
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+var DATA_DIR = path2.resolve(process.cwd(), "data");
+if (!fs2.existsSync(DATA_DIR)) {
+  fs2.mkdirSync(DATA_DIR, { recursive: true });
 }
-var DB_PATH = path.join(DATA_DIR, "medivision.sqlite");
-var db = new DatabaseSync(DB_PATH);
+var DB_PATH = path2.join(DATA_DIR, "medivision.sqlite");
+var db = new DatabaseSync2(DB_PATH);
 function initDatabase() {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA journal_mode = DELETE;");
@@ -2772,6 +2815,18 @@ function parseMedicineRow(row) {
     adme_notes: adme
   };
 }
+app.get("/api/indian-catalog", rateLimit(60, 6e4), (req, res) => {
+  const q = String(req.query.q || "").trim();
+  if (q.length < 2 || q.length > 120) {
+    res.status(400).json({ error: "Enter 2\u2013120 characters." });
+    return;
+  }
+  if (process.env.CDCI_INDIA_ACCESS_CONFIRMED !== "true") {
+    res.json({ status: "unavailable", source_url: "https://www.nrces.in/services/national-releases", release: null, items: [], has_more: false });
+    return;
+  }
+  res.json(searchCdci(q));
+});
 app.get("/api/medicines/autocomplete", (req, res) => {
   const q = String(req.query.q || "").trim();
   if (!q) {
@@ -2824,7 +2879,7 @@ app.get("/api/medicines", (req, res) => {
   else if (sort === "verified_first") {
     orderSql = "CASE overall_verification_status WHEN 'Verified' THEN 0 WHEN 'Partially Verified' THEN 1 WHEN 'Pending Verification' THEN 2 ELSE 3 END, name ASC";
   }
-  const sql = `SELECT * FROM medicines WHERE ${clauses.join(" AND ")} ORDER BY ${orderSql} LIMIT 250`;
+  const sql = `SELECT * FROM medicines WHERE ${clauses.join(" AND ")} ORDER BY ${orderSql}${q ? "" : " LIMIT 250"}`;
   const allRows = db.prepare(sql).all(...params).map(parseMedicineRow);
   if (!q) {
     res.json({
@@ -3779,11 +3834,11 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path2.resolve(process.cwd(), "dist");
-    if (fs2.existsSync(distPath)) {
+    const distPath = path3.resolve(process.cwd(), "dist");
+    if (fs3.existsSync(distPath)) {
       app.use(express.static(distPath));
       app.get("*", (_req, res) => {
-        res.sendFile(path2.join(distPath, "index.html"));
+        res.sendFile(path3.join(distPath, "index.html"));
       });
     }
   }

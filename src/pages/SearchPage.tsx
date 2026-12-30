@@ -1,5 +1,6 @@
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Globe, Info, Loader2, Search, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { IndianCatalogResults } from '../components/IndianCatalogResults';
 import { VoiceButton } from '../components/VoiceButton';
 import { useApp } from '../context/AppContext';
 import { useTeluguTranslations, type TranslatableEntry } from '../hooks/useTeluguTranslations';
@@ -1045,6 +1046,7 @@ export function SearchPage() {
           )}
 
           <div className="mt-6 space-y-6">
+            <IndianCatalogResults query={activeQuery} lang={lang} />
             {lang === 'te' && (teTrans.loading || teTrans.translatedCount > 0 || teTrans.hasAnyFailure) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-2">

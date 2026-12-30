@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Licensed CDCI database is provisioned separately; do not publish it in Git.
+data/cdci.sqlite*
